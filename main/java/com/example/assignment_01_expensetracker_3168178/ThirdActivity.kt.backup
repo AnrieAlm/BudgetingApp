@@ -1,0 +1,417 @@
+package com.example.assignment_01_expensetracker_3168178
+
+
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.widget.TextView
+import android.view.Gravity
+import androidx.compose.foundation.layout.ColumnScope
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ListItem
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+
+import androidx.compose.ui.text.input.ImeAction
+package com.example.test
+
+import android.content.ContentValues
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class ThirdActivity : ComponentActivity() {
+    private lateinit var database: SQLiteDatabase
+
+    data class ExpenseItem(val id: Long, val name: String, val price: String)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Initialize database (PDF Example 41 style)
+        val dbHelper = ExpenseDBOpenHelper(this, "expenses.db", null, 1)
+        database = dbHelper.writableDatabase
+
+        val selectedDate = intent.getStringExtra("SELECTED_DATE") ?: "01/01/2023"
+
+        setContent {
+            ExpenseTrackerScreen(
+                selectedDate = selectedDate,
+                database = database,
+                onFinishActivity = { finishActivity() }
+            )
+        }
+    }
+
+    // =========================================================================
+    // COROUTINES & DATABASE OPERATIONS
+    // =========================================================================
+
+    /**
+     * Coroutine: Load expenses from database (PDF Example 41)
+     */
+    private suspend fun loadExpensesFromDatabase(selectedDate: String): List<ExpenseItem> {
+        return withContext(Dispatchers.IO) {
+            val items = mutableListOf<ExpenseItem>()
+
+            try {
+                val cursor = database.rawQuery(
+                    "SELECT expense_id, item_name, item_price FROM expenses WHERE selected_date = ?",
+                    arrayOf(selectedDate)
+                )
+
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow("expense_id"))
+                    val name = cursor.getString(cursor.getColumnIndexOrThrow("item_name"))
+                    val price = cursor.getString(cursor.getColumnIndexOrThrow("item_price"))
+                    items.add(ExpenseItem(id, name, price))
+                }
+                cursor.close()
+                println("✅ Loaded ${items.size} items for date: $selectedDate")
+            } catch (e: Exception) {
+                println("❌ Error loading expenses: ${e.message}")
+            }
+
+            items
+        }
+    }
+
+    /**
+     * Calculate total expenses (PDF Example - Business Logic)
+     */
+    private fun calculateTotalExpenses(itemsList: List<ExpenseItem>): Double {
+        return try {
+            var total = 0.0
+            itemsList.forEach { item ->
+                total += item.price.toDoubleOrNull() ?: 0.0
+            }
+            println("✅ Calculated total: $${"%.2f".format(total)}")
+            total
+        } catch (e: Exception) {
+            println("❌ Error calculating total: ${e.message}")
+            0.0
+        }
+    }
+
+    /**
+     * Save to database (PDF Example 41)
+     */
+    private fun saveToDatabase(item: String, price: String, date: String): Long {
+        return try {
+            val contentValues = ContentValues().apply {
+                put("item_name", item)
+                put("item_price", price)
+                put("selected_date", date)
+            }
+            val result = database.insert("expenses", null, contentValues)
+            println("✅ Saved item: $item, result: $result")
+            result
+        } catch (e: Exception) {
+            println("❌ Error saving to database: ${e.message}")
+            -1
+        }
+    }
+
+    /**
+     * Update in database (PDF Example 41)
+     */
+    private fun updateInDatabase(itemId: Long, newItem: String, newPrice: String) {
+        try {
+            val contentValues = ContentValues().apply {
+                put("item_name", newItem)
+                put("item_price", newPrice)
+            }
+
+            val rowsAffected = database.update(
+                "expenses",
+                contentValues,
+                "expense_id = ?",
+                arrayOf(itemId.toString())
+            )
+            println("✅ Updated item $itemId, rows affected: $rowsAffected")
+        } catch (e: Exception) {
+            println("❌ Error updating database: ${e.message}")
+        }
+    }
+
+    private fun finishActivity() {
+        val returnIntent = Intent().apply {
+            putExtra("result", "Expense tracking completed successfully")
+        }
+        setResult(RESULT_OK, returnIntent)
+        finish()
+    }
+
+    // =========================================================================
+    // COMPOSABLES (UI Layer)
+    // =========================================================================
+
+    @Composable
+    fun ExpenseTrackerScreen(
+        selectedDate: String,
+        database: SQLiteDatabase,
+        onFinishActivity: () -> Unit
+    ) {
+        MaterialTheme {
+            val itemsList = remember { mutableStateListOf<ExpenseItem>() }
+            val itemInput = remember { mutableStateOf("") }
+            val priceInput = remember { mutableStateOf("") }
+            val showEditDialog = remember { mutableStateOf(false) }
+            val editingIndex = remember { mutableStateOf(-1) }
+            val editItemName = remember { mutableStateOf("") }
+            val editItemPrice = remember { mutableStateOf("") }
+            val editingItemId = remember { mutableStateOf(-1L) }
+            val totalExpenses = remember { mutableStateOf(0.0) }
+            val showTotalDialog = remember { mutableStateOf(false) }
+
+            // Load data when screen starts
+            LaunchedEffect(selectedDate) {
+                val loadedItems = loadExpensesFromDatabase(selectedDate)
+                itemsList.clear()
+                itemsList.addAll(loadedItems)
+                // Calculate initial total
+                totalExpenses.value = calculateTotalExpenses(itemsList)
+            }
+
+            Surface(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    // Header
+                    Text(
+                        text = "Expenses for: $selectedDate",
+                        fontSize = 24.sp,
+                        modifier = Modifier.padding(bottom = 20.dp)
+                    )
+
+                    // Input Section
+                    Row(modifier = Modifier.padding(vertical = 8.dp)) {
+                        TextField(
+                            value = itemInput.value,
+                            onValueChange = { itemInput.value = it },
+                            placeholder = { Text("Item name") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        TextField(
+                            value = priceInput.value,
+                            onValueChange = { priceInput.value = it },
+                            placeholder = { Text("Price") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        Button(
+                            onClick = {
+                                if (itemInput.value.isNotBlank() && priceInput.value.isNotBlank()) {
+                                    val newId = saveToDatabase(
+                                        itemInput.value,
+                                        priceInput.value,
+                                        selectedDate
+                                    )
+                                    if (newId != -1L) {
+                                        itemsList.add(ExpenseItem(newId, itemInput.value, priceInput.value))
+                                        // Update total when new item is added
+                                        totalExpenses.value = calculateTotalExpenses(itemsList)
+                                        itemInput.value = ""
+                                        priceInput.value = ""
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("Add")
+                        }
+                    }
+
+                    // List Section
+                    if (itemsList.isEmpty()) {
+                        Text(
+                            "No expenses yet. Add your first item above!",
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        LazyColumn {
+                            itemsIndexed(itemsList) { index, item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = "Item ${index + 1}")
+                                        Text(text = "${item.name} - $${item.price}")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            editingIndex.value = index
+                                            editingItemId.value = item.id
+                                            editItemName.value = item.name
+                                            editItemPrice.value = item.price
+                                            showEditDialog.value = true
+                                        }
+                                    ) {
+                                        Text("Edit")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // ✅ NEW: Calculate Button (Replaces Finish button in center)
+                    Button(
+                        onClick = {
+                            totalExpenses.value = calculateTotalExpenses(itemsList)
+                            showTotalDialog.value = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        enabled = itemsList.isNotEmpty()
+                    ) {
+                        Text("Calculate Total Expenses")
+                    }
+
+                    // ✅ UPDATED: Navigation Buttons on the right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Button(
+                            onClick = onFinishActivity,
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Text("Finish & Go Back")
+                        }
+                    }
+                }
+            }
+
+            // Edit Dialog (PDF Example 24)
+            if (showEditDialog.value) {
+                AlertDialog(
+                    onDismissRequest = { showEditDialog.value = false },
+                    title = { Text("Edit Item") },
+                    text = {
+                        Column {
+                            TextField(
+                                value = editItemName.value,
+                                onValueChange = { editItemName.value = it },
+                                label = { Text("Item Name") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            TextField(
+                                value = editItemPrice.value,
+                                onValueChange = { editItemPrice.value = it },
+                                label = { Text("Price") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                if (editItemName.value.isNotBlank() && editItemPrice.value.isNotBlank()) {
+                                    updateInDatabase(editingItemId.value, editItemName.value, editItemPrice.value)
+                                    itemsList[editingIndex.value] = ExpenseItem(
+                                        editingItemId.value,
+                                        editItemName.value,
+                                        editItemPrice.value
+                                    )
+                                    // Update total when item is edited
+                                    totalExpenses.value = calculateTotalExpenses(itemsList)
+                                    showEditDialog.value = false
+                                }
+                            }
+                        ) {
+                            Text("Save")
+                        }
+                    },
+                    dismissButton = {
+                        Button(onClick = { showEditDialog.value = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            // ✅ NEW: Total Expenses Dialog (PDF Example 24)
+            if (showTotalDialog.value) {
+                AlertDialog(
+                    onDismissRequest = { showTotalDialog.value = false },
+                    title = { Text("Total Expenses") },
+                    text = {
+                        Column {
+                            Text("Date: $selectedDate")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Number of Items: ${itemsList.size}")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Total: $${"%.2f".format(totalExpenses.value)}",
+                                fontSize = 20.sp
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { showTotalDialog.value = false }) {
+                            Text("OK")
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
